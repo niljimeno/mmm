@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -21,6 +22,7 @@ func (c *Client) Connect() error {
 		return err
 	}
 
+	c.ReadResponses()
 	return nil
 }
 
@@ -31,13 +33,13 @@ func (c *Client) Close() {
 func (c *Client) Send(command string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	_, err := fmt.Fprint(c.conn, fmt.Sprintln(command))
 	if err != nil {
 		return "", err
 	}
 
 	res := c.ReadResponses()
-	fmt.Println(res)
 	return res, nil
 }
 
@@ -66,15 +68,6 @@ func (c *Client) ReadResponses() string {
 	}
 
 	return newStr.String()
-}
-
-func (c *Client) GetPlaylist() {
-	s, err := c.Send("playlistinfo")
-	if err != nil {
-		return
-	}
-
-	fmt.Println(s)
 }
 
 func (c *Client) GetStatus() (map[string]string, error) {
@@ -122,4 +115,52 @@ func (c *Client) ToggleRepeat() error {
 
 func (c *Client) ToggleRandom() error {
 	return c.ToggleState("random")
+}
+
+func (c *Client) GetSongs() ([]Song, error) {
+	contents, err := c.Send("playlistinfo")
+	if err != nil {
+		return nil, err
+	}
+
+	sections := strings.Split(contents, "\n")
+
+	var length int
+	for _, s := range sections {
+		if strings.HasPrefix(s, "file") {
+			length++
+		}
+	}
+
+	results := make([]Song, length)
+
+	first := true
+	index := 0
+
+	for _, s := range sections {
+		sParts := strings.Split(s, ": ")
+		if len(sParts) < 2 {
+			continue
+		}
+
+		head := sParts[0]
+		tail := sParts[1]
+
+		switch head {
+		case "file":
+			if first {
+				first = false
+			} else {
+				index++
+			}
+
+			results[index].File = tail
+
+		case "duration":
+			dFloat, _ := strconv.ParseFloat(tail, 64)
+			results[index].Time = int(dFloat)
+		}
+	}
+
+	return results, nil
 }
